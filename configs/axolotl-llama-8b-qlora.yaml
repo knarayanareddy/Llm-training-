@@ -1,0 +1,70 @@
+# Axolotl starter: Llama-3.1-8B QLoRA SFT (single- or multi-GPU on Modal)
+# REF: Ch.02 §2.3, Ch.06 §6.3. Pin axolotl version at train time (e.g. v0.18.x).
+# ADAPT: base_model, datasets path, sample_packing, FSDP/DeepSpeed for your GPU count.
+base_model: meta-llama/Llama-3.1-8B-Instruct
+model_type: LlamaForCausalLM
+tokenizer_type: AutoTokenizer
+trust_remote_code: false
+
+load_in_8bit: false
+load_in_4bit: true
+strict: false
+
+datasets:
+  - path: /data/ds/train.jsonl   # JSONL, chat-templated (Ch.03/04). Preprocess once, cache to Volume.
+    type: chat_template
+    chat_template: llama3
+    field_messages: messages
+    message_field_role: role
+    message_field_content: content
+    train_on_inputs: false        # = mask prompt (assistant-only loss). NEVER true for chat SFT.
+dataset_prepared_path: /data/cache/llama-8b-qlora-prepared
+val_set_size: 0.02
+output_dir: /data/runs/llama-8b-qlora-run1
+
+sequence_len: 2048
+sample_packing: false             # true only with boundary masking; see Ch.08 #3
+pad_to_sequence_len: true
+
+adapter: qlora
+lora_model_dir:
+lora_r: 16
+lora_alpha: 16
+lora_dropout: 0.0
+lora_target_linear: true          # all-linear (Ch.04). Fallback: [q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj]
+lora_fan_in_fan_out:
+
+gradient_accumulation_steps: 4
+micro_batch_size: 2               # effective batch 8; raise accum (not micro) if VRAM allows → target ~16
+num_epochs: 2
+optimizer: paged_adamw_8bit
+lr_scheduler: cosine
+learning_rate: 0.0002            # 2e-4 (Unsloth/CUDA doctrine, Ch.04)
+train_on_inputs: false
+group_by_length: false
+bf16: auto
+fp16:
+tf32: false
+gradient_checkpointing: true
+early_stopping_patience:
+resume_from_checkpoint:
+local_rank:
+logging_steps: 10
+xformers_attention:
+flash_attention: true
+s2_attention:
+
+# --- Multi-GPU: uncomment ONE strategy (Ch.02 §2.3.2). Verify current Axolotl guidance at train time. ---
+# deepspeed: /data/configs/ds_zero2.json
+# fsdp:
+#   - full_shard
+#   - auto_wrap
+# fsdp_config:
+#   fsdp_offload_params: true
+#   fsdp_state_dict_type: FULL_STATE_DICT
+#   fsdp_transformer_layer_cls_to_wrap: LlamaDecoderLayer
+
+wandb_project: my-llm
+wandb_entity:
+wandb_run_id: llama-8b-qlora-run1
+seed: 42
